@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ეკო-სორტირება | ნარჩენების ამომცნობი</title>
+    
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Noto Sans Georgian -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- TensorFlow.js & Teachable Machine Image Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.7.4/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js"></script>
+
+    <!-- Custom Tailwind Configuration -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans Georgian"', 'sans-serif'],
+                    },
+                    colors: {
+                        eco: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            200: '#bbf7d0',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                            800: '#166534',
+                            900: '#14532d',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans Georgian', sans-serif;
+            background: linear-gradient(135deg, #f0fdf4 0%, #f8fafc 50%, #ecfdf5 100%);
+            min-height: 100vh;
+        }
+
+        /* Smooth transitions for progress bars and cards */
+        .progress-bar-fill {
+            transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Custom drag-and-drop highlight */
+        .drop-zone-active {
+            border-color: #16a34a !important;
+            background-color: #f0fdf4 !important;
+            transform: scale(1.01);
+        }
+
+        /* Subtle pulsing animation for active webcam indicator */
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .animate-pulse-dot {
+            animation: pulse-dot 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white/80 backdrop-blur-md border-b border-emerald-100 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center text-white shadow-md shadow-emerald-200 text-xl">
+                    ♻️
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">ეკო-სორტირება</h1>
+                    <p class="text-xs sm:text-sm text-emerald-700 font-medium">ნარჩენების ჭკვიანი ამომცნობი</p>
+                </div>
+            </div>
+            
+            <!-- Status Badge in Header -->
+            <div id="header-status-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-amber-50 text-amber-700 border border-amber-200 transition-colors">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span>მოლოდინშია</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+        <!-- Custom Notification Toast (Hidden by default) -->
+        <div id="toast-container" class="hidden fixed bottom-5 right-5 z-50 max-w-sm w-full bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 transition-all duration-300">
+            <span id="toast-icon" class="text-lg">ℹ️</span>
+            <p id="toast-message" class="text-sm font-medium flex-1"></p>
+            <button onclick="hideToast()" class="text-slate-400 hover:text-white transition-colors p-1">✕</button>
+        </div>
+
+        <!-- 1. Model Loading Section (Collapsible Card) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-emerald-100/80 overflow-hidden transition-all">
+            <button type="button" onclick="toggleModelSection()" class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-emerald-50/40 transition-colors">
+                <div class="flex items-center gap-3">
+                    <span class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-base font-bold">1</span>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900">მოდელის ჩატვირთვა</h2>
+                        <p class="text-xs sm:text-sm text-slate-500">Teachable Machine-ის ლოკალური ფაილები ან დემო რეჟიმი</p>
+                    </div>
+                </div>
+                <svg id="model-chevron" class="w-5 h-5 text-slate-400 transform transition-transform duration-200 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                </svg>
+            </button>
+
+            <div id="model-section-body" class="px-5 pb-5 pt-1 border-t border-slate-100 space-y-4">
+                <div class="bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+                    <span class="text-base mt-0.5">💡</span>
+                    <p>
+                        გთხოვთ, ერთდროულად მონიშნოთ და ატვირთოთ თქვენი Teachable Machine მოდელის სამივე ფაილი: 
+                        <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-semibold text-emerald-800 text-xs">model.json</code>, 
+                        <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-semibold text-emerald-800 text-xs">metadata.json</code> და 
+                        <code class="px-1.5 py-0.5 bg-white rounded border border-emerald-200 font-semibold text-emerald-800 text-xs">weights.bin</code>.
+                    </p>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <!-- Multi-file Input -->
+                    <label class="flex-1 relative flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl cursor-pointer transition-colors shadow-sm shadow-emerald-200 text-sm sm:text-base">
+                        <span>📂</span>
+                        <span>მოდელის ფაილების არჩევა</span>
+                        <input id="model-files-input" type="file" multiple accept=".json,.bin" class="hidden" onchange="handleModelFiles(event)">
+                    </label>
+
+                    <!-- Demo Mode Toggle Button -->
+                    <button id="demo-mode-btn" type="button" onclick="toggleDemoMode()" class="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-xl transition-colors flex items-center justify-center gap-2 text-sm sm:text-base border border-slate-200">
+                        <span>✨</span>
+                        <span id="demo-mode-btn-text">დემო რეჟიმის ჩართვა</span>
+                    </button>
+                </div>
+
+                <!-- Selected Files Indicator -->
+                <div id="model-files-status" class="text-xs sm:text-sm text-slate-500 flex flex-wrap items-center gap-2">
+                    <span id="badge-model" class="px-2 py-1 rounded-md bg-slate-100 text-slate-500 border border-slate-200">model.json: ⏳</span>
+                    <span id="badge-metadata" class="px-2 py-1 rounded-md bg-slate-100 text-slate-500 border border-slate-200">metadata.json: ⏳</span>
+                    <span id="badge-weights" class="px-2 py-1 rounded-md bg-slate-100 text-slate-500 border border-slate-200">weights.bin: ⏳</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Workspace Grid: Left = Detection Modes, Right = Results -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- 2. Detection Modes Card (7 columns on desktop) -->
+            <section class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                <!-- Clean Tabs -->
+                <div class="flex border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5">
+                    <button id="tab-webcam" type="button" onclick="switchTab('webcam')" class="flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all bg-white text-emerald-700 shadow-sm border border-slate-200/60">
+                        <span>📷</span>
+                        <span>კამერით ამოცნობა</span>
+                    </button>
+                    <button id="tab-upload" type="button" onclick="switchTab('upload')" class="flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all text-slate-500 hover:text-slate-800 hover:bg-white/60">
+                        <span>🖼️</span>
+                        <span>ფოტოს ატვირთვა</span>
+                    </button>
+                </div>
+
+                <!-- Tab Content: Webcam Mode -->
+                <div id="panel-webcam" class="p-5 space-y-4">
+                    <div id="webcam-container" class="relative w-full aspect-[4/3] bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-200 shadow-inner">
+                        <div id="webcam-placeholder" class="text-center p-6 text-slate-400 space-y-2">
+                            <div class="text-4xl">📹</div>
+                            <p class="text-sm sm:text-base font-medium">კამერა გამორთულია</p>
+                            <p class="text-xs text-slate-500">დააჭირეთ „კამერის ჩართვას“ რეალურ დროში ამოცნობისთვის</p>
+                        </div>
+                        <!-- Live Indicator -->
+                        <div id="webcam-live-badge" class="hidden absolute top-3 left-3 bg-red-600/90 text-white text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow">
+                            <span class="w-2 h-2 rounded-full bg-white animate-pulse-dot"></span>
+                            <span>პირდაპირი</span>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button id="btn-start-webcam" type="button" onclick="startWebcam()" class="flex-1 sm:flex-none px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-sm shadow-emerald-200 transition-all flex items-center justify-center gap-2">
+                            <span>▶</span>
+                            <span>კამერის ჩართვა</span>
+                        </button>
+                        <button id="btn-stop-webcam" type="button" onclick="stopWebcam()" disabled class="flex-1 sm:flex-none px-6 py-3 bg-rose-50 hover:bg-rose-100 text-rose-700 disabled:opacity-40 disabled:cursor-not-allowed font-semibold rounded-xl border border-rose-200 transition-all flex items-center justify-center gap-2">
+                            <span>⏹</span>
+                            <span>გამორთვა</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tab Content: Image Upload Mode -->
+                <div id="panel-upload" class="hidden p-5 space-y-4">
+                    <div id="drop-zone" class="relative w-full min-h-[260px] border-2 border-dashed border-slate-300 rounded-2xl bg-slate-50 hover:bg-emerald-50/40 hover:border-emerald-400 transition-all flex flex-col items-center justify-center p-4 cursor-pointer overflow-hidden" onclick="document.getElementById('image-upload-input').click()">
+                        <input id="image-upload-input" type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                        
+                        <!-- Upload Prompt -->
+                        <div id="upload-prompt" class="text-center space-y-2 p-4">
+                            <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl">
+                                📤
+                            </div>
+                            <p class="text-sm sm:text-base font-semibold text-slate-700">ჩააგდეთ ფოტო აქ ან დააჭირეთ ასარჩევად</p>
+                            <p class="text-xs text-slate-500">მხარდაჭერილია JPG, PNG, WEBP ფორმატები</p>
+                        </div>
+
+                        <!-- Uploaded Image Preview -->
+                        <img id="uploaded-image-preview" src="" alt="ატვირთული ფოტო" class="hidden max-h-72 w-auto rounded-xl object-contain shadow-sm" />
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button id="btn-classify-image" type="button" onclick="classifyUploadedImage()" disabled class="flex-1 sm:flex-none px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-sm shadow-emerald-200 transition-all flex items-center justify-center gap-2">
+                            <span>🔍</span>
+                            <span>ამოცნობა</span>
+                        </button>
+                        <button id="btn-clear-image" type="button" onclick="clearUploadedImage()" class="hidden px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition-all">
+                            გასუფთავება
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. Results & Visualization Card (5 columns on desktop) -->
+            <section class="lg:col-span-5 space-y-4">
+                <!-- Prominent Top Prediction Card -->
+                <div id="top-result-card" class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 transition-all duration-300">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">შედეგი</span>
+                        <span id="result-mode-tag" class="hidden text-xs font-medium px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">დემო მონაცემები</span>
+                    </div>
+
+                    <div id="top-result-empty" class="text-center py-6 space-y-2 text-slate-400">
+                        <div class="text-4xl">🌿</div>
+                        <p class="text-sm font-medium text-slate-600">მზადაა ნარჩენების ამოსაცნობად</p>
+                        <p class="text-xs text-slate-400">ჩართეთ კამერა ან ატვირთეთ ფოტო შედეგის სანახავად</p>
+                    </div>
+
+                    <div id="top-result-content" class="hidden space-y-4">
+                        <div class="flex items-center gap-4">
+                            <div id="top-result-icon" class="w-16 h-16 rounded-2xl flex items-center justify-center text-3xl shadow-sm shrink-0 bg-slate-100">
+                                ♻️
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="top-result-label" class="text-xl sm:text-2xl font-bold text-slate-900 truncate">—</h3>
+                                <div class="flex items-center gap-2 mt-1">
+                                    <span class="text-xs text-slate-500">სანდოობა:</span>
+                                    <span id="top-result-confidence" class="text-sm font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800">0%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recycling Tip Box -->
+                        <div id="recycling-tip-box" class="rounded-xl p-3.5 text-sm border bg-slate-50 border-slate-200 text-slate-700 space-y-1">
+                            <div class="font-bold flex items-center gap-1.5 text-xs uppercase tracking-wide">
+                                <span>💡</span>
+                                <span>გადამუშავების რჩევა</span>
+                            </div>
+                            <p id="recycling-tip-text" class="leading-relaxed text-xs sm:text-sm">—</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Probabilities Progress Bars Card -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 space-y-4">
+                    <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <span>📊</span>
+                        <span>ალბათობის განაწილება</span>
+                    </h3>
+
+                    <div class="space-y-3.5">
+                        <!-- Plastic -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between text-xs sm:text-sm">
+                                <span class="font-semibold text-cyan-800 flex items-center gap-1.5">
+                                    <span>🧴</span> პლასტმასი
+                                </span>
+                                <span id="prob-text-plastic" class="font-bold text-slate-700">0%</span>
+                            </div>
+                            <div class="w-full h-3 bg-cyan-50 rounded-full overflow-hidden border border-cyan-100">
+                                <div id="prob-bar-plastic" class="progress-bar-fill h-full bg-gradient-to-r from-cyan-400 to-blue-500 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Paper -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between text-xs sm:text-sm">
+                                <span class="font-semibold text-amber-800 flex items-center gap-1.5">
+                                    <span>📄</span> მაკულატურა
+                                </span>
+                                <span id="prob-text-paper" class="font-bold text-slate-700">0%</span>
+                            </div>
+                            <div class="w-full h-3 bg-amber-50 rounded-full overflow-hidden border border-amber-100">
+                                <div id="prob-bar-paper" class="progress-bar-fill h-full bg-gradient-to-r from-amber-400 to-yellow-500 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Organic -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between text-xs sm:text-sm">
+                                <span class="font-semibold text-emerald-800 flex items-center gap-1.5">
+                                    <span>🍎</span> ბუნებრივი ნარჩენები
+                                </span>
+                                <span id="prob-text-organic" class="font-bold text-slate-700">0%</span>
+                            </div>
+                            <div class="w-full h-3 bg-emerald-50 rounded-full overflow-hidden border border-emerald-100">
+                                <div id="prob-bar-organic" class="progress-bar-fill h-full bg-gradient-to-r from-emerald-400 to-green-600 rounded-full" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="mt-auto py-5 text-center text-xs text-slate-400 border-t border-emerald-100/60 bg-white/50">
+        <p>ეკო-სორტირება • შექმნილია TensorFlow.js &amp; Teachable Machine ტექნოლოგიით 🌍</p>
+    </footer>
+
+    <!-- Application Logic -->
+    <script>
+        // ============================================================
+        // 1. State & Category Metadata
+        // ============================================================
+        let model = null;
+        let webcam = null;
+        let isWebcamRunning = false;
+        let isDemoMode = false;
+        let animationFrameId = null;
+        let demoIntervalId = null;
+
+        // Category definitions with Georgian labels, icons, color themes & tips
+        const CATEGORIES = {
+            plastic: {
+                key: 'plastic',
+                label: 'პლასტმასი',
+                icon: '🧴',
+                keywords: ['პლასტმას', 'plastic', 'bottle', 'pet'],
+                tip: 'პლასტმასის ბოთლები და კონტეინერები სასურველია გავრეცხოთ, დავჭყლიტოთ მოცულობის შესამცირებლად და მოვათავსოთ პლასტმასის ურნაში.',
+                cardClass: 'border-cyan-200 bg-gradient-to-br from-white to-cyan-50/60',
+                iconBg: 'bg-cyan-100 text-cyan-700',
+                badgeBg: 'bg-cyan-100 text-cyan-800',
+                tipBox: 'bg-cyan-50/80 border-cyan-200 text-cyan-900'
+            },
+            paper: {
+                key: 'paper',
+                label: 'მაკულატურა',
+                icon: '📄',
+                keywords: ['მაკულატურ', 'ქაღალდ', 'მუყაო', 'paper', 'cardboard'],
+                tip: 'ქაღალდი და მუყაო უნდა იყოს სუფთა და მშრალი. ცხიმიანი ან სველი ქაღალდი არ გადამუშავდება — მუყაოს ყუთები წინასწარ დაკეცეთ.',
+                cardClass: 'border-amber-200 bg-gradient-to-br from-white to-amber-50/60',
+                iconBg: 'bg-amber-100 text-amber-700',
+                badgeBg: 'bg-amber-100 text-amber-800',
+                tipBox: 'bg-amber-50/80 border-amber-200 text-amber-900'
+            },
+            organic: {
+                key: 'organic',
+                label: 'ბუნებრივი ნარჩენები',
+                icon: '🍎',
+                keywords: ['ბუნებრივ', 'ორგანულ', 'organic', 'food', 'compost', 'bio'],
+                tip: 'ხილის, ბოსტნეულის ნარჩენები და მცენარეული მასალა იდეალურია კომპოსტირებისთვის და ნიადაგის ბუნებრივი განოყიერებისთვის.',
+                cardClass: 'border-emerald-200 bg-gradient-to-br from-white to-emerald-50/60',
+                iconBg: 'bg-emerald-100 text-emerald-700',
+                badgeBg: 'bg-emerald-100 text-emerald-800',
+                tipBox: 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+            }
+        };
+
+        // Helper to match a Teachable Machine class name to one of our 3 categories
+        function resolveCategoryKey(className) {
+            const lower = (className || '').toLowerCase();
+            for (const [key, cat] of Object.entries(CATEGORIES)) {
+                if (cat.keywords.some(kw => lower.includes(kw))) {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        // ============================================================
+        // 2. UI Helpers (Toast, Collapsible Card, Tabs, Status Badge)
+        // ============================================================
+        let toastTimeout = null;
+        function showToast(message, icon = 'ℹ️') {
+            const container = document.getElementById('toast-container');
+            document.getElementById('toast-message').textContent = message;
+            document.getElementById('toast-icon').textContent = icon;
+            container.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(hideToast, 4000);
+        }
+
+        function hideToast() {
+            document.getElementById('toast-container').classList.add('hidden');
+        }
+
+        function toggleModelSection() {
+            const body = document.getElementById('model-section-body');
+            const chevron = document.getElementById('model-chevron');
+            body.classList.toggle('hidden');
+            chevron.classList.toggle('rotate-180');
+        }
+
+        function updateHeaderStatus(state) {
+            const badge = document.getElementById('header-status-badge');
+            if (state === 'loaded') {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 transition-colors';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>მოდელი მზადაა</span>';
+            } else if (state === 'demo') {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-purple-50 text-purple-700 border border-purple-200 transition-colors';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-purple-500"></span><span>დემო რეჟიმი</span>';
+            } else if (state === 'loading') {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-blue-50 text-blue-700 border border-blue-200 transition-colors';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-blue-500 animate-pulse-dot"></span><span>იტვირთება...</span>';
+            } else {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-amber-50 text-amber-700 border border-amber-200 transition-colors';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>მოლოდინშია</span>';
+            }
+        }
+
+        function switchTab(tab) {
+            const tabWebcam = document.getElementById('tab-webcam');
+            const tabUpload = document.getElementById('tab-upload');
+            const panelWebcam = document.getElementById('panel-webcam');
+            const panelUpload = document.getElementById('panel-upload');
+
+            if (tab === 'webcam') {
+                tabWebcam.className = 'flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all bg-white text-emerald-700 shadow-sm border border-slate-200/60';
+                tabUpload.className = 'flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all text-slate-500 hover:text-slate-800 hover:bg-white/60';
+                panelWebcam.classList.remove('hidden');
+                panelUpload.classList.add('hidden');
+            } else {
+                tabUpload.className = 'flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all bg-white text-emerald-700 shadow-sm border border-slate-200/60';
+                tabWebcam.className = 'flex-1 py-2.5 px-3 rounded-xl text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all text-slate-500 hover:text-slate-800 hover:bg-white/60';
+                panelUpload.classList.remove('hidden');
+                panelWebcam.classList.add('hidden');
+                // Stop webcam when switching to upload tab to save resources
+                if (isWebcamRunning) stopWebcam();
+            }
+        }
+
+        // ============================================================
+        // 3. Model Loading (Local Files via tmImage.loadFromFiles)
+        // ============================================================
+        async function handleModelFiles(event) {
+            const files = Array.from(event.target.files || []);
+            if (!files.length) return;
+
+            let modelFile = files.find(f => f.name.toLowerCase() === 'model.json');
+            let metadataFile = files.find(f => f.name.toLowerCase() === 'metadata.json');
+            let weightsFile = files.find(f => f.name.toLowerCase().endsWith('.bin'));
+
+            // Fallback matching if filenames were slightly renamed
+            if (!modelFile) modelFile = files.find(f => f.name.toLowerCase().includes('model') && f.name.endsWith('.json'));
+            if (!metadataFile) metadataFile = files.find(f => f.name.toLowerCase().includes('metadata') && f.name.endsWith('.json'));
+
+            // Update file status pills
+            setFileBadge('badge-model', 'model.json', Boolean(modelFile));
+            setFileBadge('badge-metadata', 'metadata.json', Boolean(metadataFile));
+            setFileBadge('badge-weights', 'weights.bin', Boolean(weightsFile));
+
+            if (!modelFile || !metadataFile || !weightsFile) {
+                showToast('გთხოვთ, აირჩიოთ სამივე ფაილი ერთად: model.json, metadata.json და weights.bin', '⚠️');
+                return;
+            }
+
+            try {
+                updateHeaderStatus('loading');
+                if (isDemoMode) toggleDemoMode(false);
+
+                // Load model directly from local File objects
+                model = await tmImage.loadFromFiles(modelFile, weightsFile, metadataFile);
+                updateHeaderStatus('loaded');
+                showToast('მოდელი წარმატებით ჩაიტვირთა!', '✅');
+
+                // Auto-classify if an image is already uploaded
+                const img = document.getElementById('uploaded-image-preview');
+                if (!img.classList.contains('hidden') && img.src) {
+                    classifyUploadedImage();
+                }
+            } catch (err) {
+                console.error('Model load error:', err);
+                model = null;
+                updateHeaderStatus('waiting');
+                showToast('მოდელის ჩატვირთვა ვერ მოხერხდა. შეამოწმეთ ფაილები.', '❌');
+            }
+        }
+
+        function setFileBadge(id, label, ok) {
+            const el = document.getElementById(id);
+            if (ok) {
+                el.className = 'px-2 py-1 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 font-medium';
+                el.textContent = `${label}: ✅`;
+            } else {
+                el.className = 'px-2 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 font-medium';
+                el.textContent = `${label}: ❌`;
+            }
+        }
+
+        // Demo Mode Toggle (simulates predictions for testing UI without model files)
+        function toggleDemoMode(forceState) {
+            isDemoMode = typeof forceState === 'boolean' ? forceState : !isDemoMode;
+            const btnText = document.getElementById('demo-mode-btn-text');
+            const demoBtn = document.getElementById('demo-mode-btn');
+            const resultModeTag = document.getElementById('result-mode-tag');
+
+            if (isDemoMode) {
+                btnText.textContent = 'დემო რეჟიმის გამორთვა';
+                demoBtn.className = 'px-4 py-3 bg-purple-600 hover:bg-purple-700 text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 text-sm sm:text-base shadow-sm';
+                resultModeTag.classList.remove('hidden');
+                updateHeaderStatus('demo');
+                showToast('დემო რეჟიმი ჩართულია — შედეგები სიმულირებულია.', '✨');
+                
+                // Immediately show a sample result
+                renderDemoPrediction();
+            } else {
+                btnText.textContent = 'დემო რეჟიმის ჩართვა';
+                demoBtn.className = 'px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-xl transition-colors flex items-center justify-center gap-2 text-sm sm:text-base border border-slate-200';
+                resultModeTag.classList.add('hidden');
+                stopDemoLoop();
+                updateHeaderStatus(model ? 'loaded' : 'waiting');
+            }
+        }
+
+        function generateDemoPredictions() {
+            const keys = ['plastic', 'paper', 'organic'];
+            const winner = keys[Math.floor(Math.random() * keys.length)];
+            const winnerProb = 0.72 + Math.random() * 0.25; // 72% - 97%
+            const remaining = 1 - winnerProb;
+            const otherSplit = Math.random();
+
+            return keys.map(key => {
+                let probability = 0;
+                if (key === winner) {
+                    probability = winnerProb;
+                } else {
+                    const isFirstOther = keys.filter(k => k !== winner)[0] === key;
+                    probability = isFirstOther ? remaining * otherSplit : remaining * (1 - otherSplit);
+                }
+                return { className: CATEGORIES[key].label, probability };
+            });
+        }
+
+        function renderDemoPrediction() {
+            renderPredictions(generateDemoPredictions());
+        }
+
+        function startDemoLoop() {
+            stopDemoLoop();
+            renderDemoPrediction();
+            demoIntervalId = setInterval(renderDemoPrediction, 1800);
+        }
+
+        function stopDemoLoop() {
+            if (demoIntervalId) {
+                clearInterval(demoIntervalId);
+                demoIntervalId = null;
+            }
+        }
+
+        // ============================================================
+        // 4. Webcam Mode
+        // ============================================================
+        async function startWebcam() {
+            if (!model && !isDemoMode) {
+                showToast('ჯერ ჩატვირთეთ მოდელი ან ჩართეთ დემო რეჟიმი!', '⚠️');
+                return;
+            }
+
+            try {
+                const container = document.getElementById('webcam-container');
+                const placeholder = document.getElementById('webcam-placeholder');
+                const liveBadge = document.getElementById('webcam-live-badge');
+
+                // Initialize Teachable Machine webcam
+                webcam = new tmImage.Webcam(400, 300, true);
+                await webcam.setup();
+                await webcam.play();
+
+                // Style canvas responsively
+                webcam.canvas.className = 'w-full h-full object-cover';
+                placeholder.classList.add('hidden');
+                container.appendChild(webcam.canvas);
+                liveBadge.classList.remove('hidden');
+
+                isWebcamRunning = true;
+                document.getElementById('btn-start-webcam').disabled = true;
+                document.getElementById('btn-stop-webcam').disabled = false;
+
+                if (isDemoMode && !model) {
+                    startDemoLoop();
+                }
+
+                animationFrameId = window.requestAnimationFrame(webcamLoop);
+            } catch (err) {
+                console.error('Webcam error:', err);
+                showToast('კამერაზე წვდომა ვერ მოხერხდა. შეამოწმეთ ნებართვები.', '❌');
+            }
+        }
+
+        async function webcamLoop() {
+            if (!isWebcamRunning || !webcam) return;
+            webcam.update();
+
+            if (model) {
+                const prediction = await model.predict(webcam.canvas);
+                renderPredictions(prediction);
+            }
+
+            animationFrameId = window.requestAnimationFrame(webcamLoop);
+        }
+
+        function stopWebcam() {
+            isWebcamRunning = false;
+            stopDemoLoop();
+
+            if (animationFrameId) {
+                window.cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+
+            if (webcam) {
+                webcam.stop();
+                if (webcam.canvas && webcam.canvas.parentNode) {
+                    webcam.canvas.parentNode.removeChild(webcam.canvas);
+                }
+                webcam = null;
+            }
+
+            document.getElementById('webcam-placeholder').classList.remove('hidden');
+            document.getElementById('webcam-live-badge').classList.add('hidden');
+            document.getElementById('btn-start-webcam').disabled = false;
+            document.getElementById('btn-stop-webcam').disabled = true;
+        }
+
+        // ============================================================
+        // 5. Image Upload & Drag-and-Drop Mode
+        // ============================================================
+        const dropZone = document.getElementById('drop-zone');
+        ['dragenter', 'dragover'].forEach(evtName => {
+            dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.add('drop-zone-active');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evtName => {
+            dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('drop-zone-active');
+            });
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                processUploadedImageFile(file);
+            } else {
+                showToast('გთხოვთ, ატვირთოთ სურათის ფაილი (JPG, PNG, WEBP).', '⚠️');
+            }
+        });
+
+        function handleImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (file) processUploadedImageFile(file);
+        }
+
+        function processUploadedImageFile(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = document.getElementById('uploaded-image-preview');
+                img.src = e.target.result;
+                img.classList.remove('hidden');
+                document.getElementById('upload-prompt').classList.add('hidden');
+                document.getElementById('btn-classify-image').disabled = false;
+                document.getElementById('btn-clear-image').classList.remove('hidden');
+
+                // Auto-classify once image finishes loading if model or demo mode is ready
+                img.onload = () => {
+                    if (model || isDemoMode) {
+                        classifyUploadedImage();
+                    }
+                };
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function classifyUploadedImage() {
+            const img = document.getElementById('uploaded-image-preview');
+            if (!img.src || img.classList.contains('hidden')) return;
+
+            if (!model && !isDemoMode) {
+                showToast('ჯერ ჩატვირთეთ მოდელი ან ჩართეთ დემო რეჟიმი!', '⚠️');
+                return;
+            }
+
+            if (isDemoMode && !model) {
+                renderDemoPrediction();
+                return;
+            }
+
+            try {
+                const prediction = await model.predict(img);
+                renderPredictions(prediction);
+            } catch (err) {
+                console.error('Prediction error:', err);
+                showToast('ფოტოს ამოცნობისას მოხდა შეცდომა.', '❌');
+            }
+        }
+
+        function clearUploadedImage() {
+            const img = document.getElementById('uploaded-image-preview');
+            img.src = '';
+            img.classList.add('hidden');
+            document.getElementById('image-upload-input').value = '';
+            document.getElementById('upload-prompt').classList.remove('hidden');
+            document.getElementById('btn-classify-image').disabled = true;
+            document.getElementById('btn-clear-image').classList.add('hidden');
+        }
+
+        // ============================================================
+        // 6. Results & Visualization Rendering
+        // ============================================================
+        function renderPredictions(predictions) {
+            if (!predictions || !predictions.length) return;
+
+            // Map probabilities into our 3 categories
+            const probs = { plastic: 0, paper: 0, organic: 0 };
+            predictions.forEach((p, idx) => {
+                let key = resolveCategoryKey(p.className);
+                // Fallback by order if custom class names don't match keywords
+                if (!key && idx < 3) {
+                    key = ['plastic', 'paper', 'organic'][idx];
+                }
+                if (key) {
+                    probs[key] = p.probability;
+                }
+            });
+
+            // Update progress bars
+            ['plastic', 'paper', 'organic'].forEach(key => {
+                const percent = Math.round((probs[key] || 0) * 100);
+                document.getElementById(`prob-text-${key}`).textContent = `${percent}%`;
+                document.getElementById(`prob-bar-${key}`).style.width = `${percent}%`;
+            });
+
+            // Find top predicted category
+            const topKey = Object.keys(probs).reduce((a, b) => probs[a] >= probs[b] ? a : b);
+            const topCat = CATEGORIES[topKey];
+            const topPercent = Math.round((probs[topKey] || 0) * 100);
+
+            // Show top result card
+            document.getElementById('top-result-empty').classList.add('hidden');
+            document.getElementById('top-result-content').classList.remove('hidden');
+
+            const card = document.getElementById('top-result-card');
+            card.className = `rounded-2xl shadow-sm border p-5 transition-all duration-300 ${topCat.cardClass}`;
+
+            const iconEl = document.getElementById('top-result-icon');
+            iconEl.className = `w-16 h-16 rounded-2xl flex items-center justify-center text-3xl shadow-sm shrink-0 ${topCat.iconBg}`;
+            iconEl.textContent = topCat.icon;
+
+            document.getElementById('top-result-label').textContent = topCat.label;
+
+            const confEl = document.getElementById('top-result-confidence');
+            confEl.className = `text-sm font-bold px-2.5 py-0.5 rounded-lg ${topCat.badgeBg}`;
+            confEl.textContent = `${topPercent}%`;
+
+            const tipBox = document.getElementById('recycling-tip-box');
+            tipBox.className = `rounded-xl p-3.5 text-sm border space-y-1 ${topCat.tipBox}`;
+            document.getElementById('recycling-tip-text').textContent = topCat.tip;
+        }
+    </script>
+</body>
+</html>
